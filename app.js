@@ -334,14 +334,49 @@ async function sync({ silent = false } = {}) {
           result = { ok: true };
         } else {
           // こちらの内容は別のメモとして残す
+          const originalPath = note.path;
+          const oldId = note.id;
           note.id = uid();
           note.path = newPath();
           note.sha = null;
           if (note.title) note.title = note.title + '（競合）';
           note.conflict = true;
           note.dirty = true;
+          await dbDelete(oldId);
           await dbPut(note);
           result = await ghPut(note.path, serialize(note), null);
+
+          // 向こうの内容を元の場所に戻す
+          if (got) {
+            const parsed = parse(got.text);
+            const existing = byPath(originalPath);
+            if (existing) {
+              existing.title = parsed.title;
+              existing.body = parsed.body;
+              existing.created = parsed.created;
+              existing.updated = parsed.updated;
+              existing.sha = got.sha;
+              existing.dirty = false;
+              existing.deleted = false;
+              existing.conflict = false;
+              await dbPut(existing);
+            } else {
+              const restored = {
+                id: uid(),
+                path: originalPath,
+                title: parsed.title,
+                body: parsed.body,
+                created: parsed.created,
+                updated: parsed.updated,
+                sha: got.sha,
+                dirty: false,
+                deleted: false,
+                conflict: false
+              };
+              state.notes.push(restored);
+              await dbPut(restored);
+            }
+          }
         }
       }
       if (result.ok) {
@@ -369,7 +404,11 @@ async function sync({ silent = false } = {}) {
     state.notes = refresh();
     state.lastSync = new Date();
   } catch (err) {
-    state.lastError = err.message === 'token' ? 'トークンが無効です。初期設定から入れ直してください。' : '同期できませんでした（' + err.message + '）';
+    state.lastError = err.message === 'token'
+      ? 'トークンが無効です。初期設定から入れ直してください。'
+      : /fetch|network/i.test(err.message)
+        ? 'つながりません。端末に保存しています。'
+        : '同期できませんでした（' + err.message + '）';
   } finally {
     state.syncing = false;
     renderAll();
@@ -497,8 +536,8 @@ function renderEditorStatus() {
   const el = $('editor-status');
   if (!note.dirty) {
     el.textContent = 'GitHub に保存済み';
-  } else if (!navigator.onLine) {
-    el.textContent = '端末に保存しました（あとで送ります）';
+  } else if (!navigator.onLine || state.lastError) {
+    el.textContent = '端末に保存しました（送信待ち）';
   } else {
     el.textContent = '送信中…';
   }
