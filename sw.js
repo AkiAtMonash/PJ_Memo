@@ -1,4 +1,4 @@
-const VERSION = 'memo-v4';
+const VERSION = 'memo-v5';
 const SHELL = [
   './',
   './index.html',

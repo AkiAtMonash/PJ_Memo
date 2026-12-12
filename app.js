@@ -649,11 +649,10 @@ async function start() {
     show('setup');
     return;
   }
-  show('list');
+  if (!shared) show('list');
   renderList();
   renderStatus();
   sync({ silent: true });
-  if (shared) return;
 }
 
 function wire() {
