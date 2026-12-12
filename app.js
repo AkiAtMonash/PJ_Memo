@@ -722,6 +722,7 @@ function wire() {
     const branch = $('branch-input').value.trim() || DEFAULTS.branch;
     const err = $('setup-error');
     const previousRepo = state.cfg.repo;
+    const previousToken = localStorage.getItem('memo.token') || '';
     err.hidden = true;
     if (!token) {
       err.textContent = 'トークンを入れてください。';
@@ -743,7 +744,7 @@ function wire() {
       renderStatus();
       sync();
     } catch (e) {
-      state.token = '';
+      state.token = previousToken;
       err.textContent = e.message === 'repo'
         ? 'リポジトリ ' + repo + ' が見つかりません。名前と権限を確かめてください。'
         : e.message === 'token'
