@@ -318,7 +318,11 @@ async function sync({ silent = false } = {}) {
     // 送る（新規・更新）
     for (const note of [...state.notes]) {
       if (!note.dirty || note.deleted) continue;
-      if (!note.sha && !note.title && !note.body.trim()) continue;
+      if (!note.sha && !note.title && !note.body.trim()) {
+        state.notes = state.notes.filter((n) => n.id !== note.id);
+        await dbDelete(note.id);
+        continue;
+      }
       let result = await ghPut(note.path, serialize(note), note.sha);
       if (!result.ok && result.conflict) {
         const got = await ghGet(note.path);
@@ -544,6 +548,11 @@ async function openNote(id) {
 }
 
 function backToList() {
+  const note = state.editing;
+  if (note && !note.sha && !note.title && !note.body.trim()) {
+    state.notes = state.notes.filter((n) => n.id !== note.id);
+    dbDelete(note.id);
+  }
   state.editing = null;
   renderList();
   renderStatus();
@@ -697,11 +706,6 @@ function wire() {
   });
 
   $('back').addEventListener('click', async () => {
-    if (state.editing && !state.editing.title && !state.editing.body) {
-      const note = state.editing;
-      state.notes = state.notes.filter((n) => n.id !== note.id);
-      await dbDelete(note.id);
-    }
     backToList();
   });
 
