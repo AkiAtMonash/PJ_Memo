@@ -169,12 +169,16 @@ async function ghGetRepo() {
 }
 
 async function ghList() {
-  const url = api(`/repos/${state.cfg.repo}/contents/${encPath(state.cfg.dir)}?ref=${encodeURIComponent(state.cfg.branch)}`);
+  const url = api(`/repos/${state.cfg.repo}/git/trees/${encodeURIComponent(state.cfg.branch)}?recursive=1`);
   const res = await fetch(url, { headers: headers() });
   if (res.status === 404) return [];
+  if (res.status === 409) return [];
   if (!res.ok) throw new Error('list ' + res.status);
-  const rows = await res.json();
-  return rows.filter((r) => r.type === 'file' && r.name.endsWith('.md'));
+  const data = await res.json();
+  const prefix = state.cfg.dir + '/';
+  return (data.tree || [])
+    .filter((t) => t.type === 'blob' && t.path.startsWith(prefix) && t.path.endsWith('.md'))
+    .map((t) => ({ path: t.path, sha: t.sha, name: t.path.split('/').pop() }));
 }
 
 async function ghGet(path) {
