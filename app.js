@@ -554,6 +554,16 @@ function show(screen) {
   for (const id of ['setup', 'list', 'editor']) $(id).hidden = id !== screen;
 }
 
+function openSetup() {
+  $('token-input').value = '';
+  $('repo-input').value = state.cfg.repo;
+  $('branch-input').value = state.cfg.branch;
+  $('setup-repo').textContent = state.cfg.repo;
+  $('setup-error').hidden = true;
+  $('setup-back').hidden = !state.token;
+  show('setup');
+}
+
 function toast(message) {
   const el = $('toast');
   el.textContent = message;
@@ -685,7 +695,7 @@ async function start() {
   const shared = await handleShareTarget();
 
   if (!state.token) {
-    show('setup');
+    openSetup();
     return;
   }
   if (!shared) show('list');
@@ -695,11 +705,19 @@ async function start() {
 }
 
 function wire() {
+  $('settings').addEventListener('click', openSetup);
+  $('setup-back').addEventListener('click', () => {
+    show('list');
+    renderList();
+    renderStatus();
+  });
+
   $('connect').addEventListener('click', async () => {
     const token = $('token-input').value.trim();
     const repo = $('repo-input').value.trim() || DEFAULTS.repo;
     const branch = $('branch-input').value.trim() || DEFAULTS.branch;
     const err = $('setup-error');
+    const previousRepo = state.cfg.repo;
     err.hidden = true;
     if (!token) {
       err.textContent = 'トークンを入れてください。';
@@ -712,6 +730,10 @@ function wire() {
       await ghGetRepo();
       localStorage.setItem('memo.token', token);
       saveCfg();
+      if (repo !== previousRepo) {
+        for (const note of state.notes) await dbDelete(note.id);
+        state.notes = [];
+      }
       show('list');
       renderList();
       renderStatus();
@@ -765,6 +787,9 @@ function wire() {
   });
 
   $('sync').addEventListener('click', () => sync());
+  $('status').addEventListener('click', () => {
+    if (state.lastError) openSetup();
+  });
 
   window.addEventListener('online', () => { renderStatus(); sync(); });
   window.addEventListener('offline', renderStatus);

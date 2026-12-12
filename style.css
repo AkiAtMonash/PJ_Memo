@@ -314,6 +314,16 @@ code {
 
 .setup-inner h1 { margin: 0 0 8px; font-size: 1.5rem; }
 
+.back-link {
+  display: inline-block;
+  margin-bottom: 12px;
+  padding: 4px 0;
+  font-size: 0.85rem;
+  color: var(--accent);
+}
+
+.back-link[hidden] { display: none; }
+
 .lead {
   margin: 0 0 18px;
   font-size: 0.92rem;
@@ -352,8 +362,7 @@ code {
   font-size: 0.94rem;
 }
 
-.advanced { margin: 4px 0 14px; font-size: 0.84rem; color: var(--muted); }
-.advanced summary { cursor: pointer; padding: 4px 0; }
+.advanced { margin: 4px 0 14px; font-size: 0.84rem; color: var(--muted); }.advanced summary { cursor: pointer; padding: 4px 0; }
 .advanced .field { margin-top: 10px; }
 
 .primary {
