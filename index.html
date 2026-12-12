@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>メモ</title>
+<meta name="description" content="GitHub に保存する自分用メモ">
+<meta name="theme-color" content="#1f6feb">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- 初期設定 -->
+<section id="setup" class="screen" hidden>
+  <div class="setup-inner">
+    <h1>メモ</h1>
+    <p class="lead">メモは GitHub の非公開リポジトリに保存します。最初に1回だけ、合鍵（トークン）を入れます。</p>
+    <ol class="steps">
+      <li><a id="token-link" href="https://github.com/settings/personal-access-tokens/new?name=memo&contents=write&expires_in=none" target="_blank" rel="noopener">トークンを作る</a>を開きます。</li>
+      <li>Repository access で「Only select repositories」を選び、<code id="setup-repo">PJ_Memo-Notes</code> を選びます。</li>
+      <li>Permissions の Contents を「Read and write」にして、下の「Generate token」を押します。</li>
+      <li>出てきた <code>github_pat_…</code> をコピーして、下に貼ります。</li>
+    </ol>
+    <label class="field">
+      <span>トークン</span>
+      <input id="token-input" type="password" autocomplete="off" spellcheck="false" placeholder="github_pat_…">
+    </label>
+    <details class="advanced">
+      <summary>保存先を変える</summary>
+      <label class="field">
+        <span>リポジトリ（owner/repo）</span>
+        <input id="repo-input" type="text" autocomplete="off" spellcheck="false">
+      </label>
+      <label class="field">
+        <span>ブランチ</span>
+        <input id="branch-input" type="text" autocomplete="off" spellcheck="false">
+      </label>
+    </details>
+    <p id="setup-error" class="error" hidden></p>
+    <button id="connect" class="primary wide">接続する</button>
+    <p class="note">トークンはこの端末のブラウザにだけ保存します。GitHub 以外には送りません。</p>
+  </div>
+</section>
+
+<!-- 一覧 -->
+<section id="list" class="screen" hidden>
+  <header class="topbar">
+    <div class="titles">
+      <h1>メモ</h1>
+      <p id="status" class="status" aria-live="polite"></p>
+    </div>
+    <button id="sync" class="icon-button" title="同期" aria-label="同期">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 12a7.5 7.5 0 0 1 12.8-5.3L19 8.4V4.5h1.5V11H14v-1.5h3.4l-1.6-1.6A6 6 0 0 0 6 12zM19.5 12a7.5 7.5 0 0 1-12.8 5.3L5 15.6v3.9H3.5V13H10v1.5H6.6l1.6 1.6A6 6 0 0 0 18 12z"/></svg>
+    </button>
+  </header>
+  <div class="searchbar">
+    <input id="search" type="search" placeholder="検索" autocomplete="off">
+  </div>
+  <ul id="note-list" class="note-list"></ul>
+  <p id="empty" class="empty" hidden>まだメモがありません。右下の＋から追加できます。</p>
+  <button id="add" class="fab" title="追加" aria-label="追加">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11.25 11.25V4h1.5v7.25H20v1.5h-7.25V20h-1.5v-7.25H4v-1.5z"/></svg>
+  </button>
+  <div id="install" class="install" hidden>
+    <span>ホーム画面に置くと、1タップで開けます。</span>
+    <button id="install-button" class="primary small">追加</button>
+  </div>
+</section>
+
+<!-- 編集 -->
+<section id="editor" class="screen" hidden>
+  <header class="topbar">
+    <button id="back" class="icon-button" title="一覧に戻る" aria-label="一覧に戻る">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13.8 5.2 7 12l6.8 6.8 1.05-1.06L9.1 12l5.75-5.74z"/></svg>
+    </button>
+    <div class="titles">
+      <h1 id="editor-heading">メモ</h1>
+      <p id="editor-status" class="status"></p>
+    </div>
+    <button id="delete" class="icon-button" title="削除" aria-label="削除">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3.75h6v1.5H9zM4.5 6h15v1.5h-1.6l-.9 12.1a1.5 1.5 0 0 1-1.5 1.4H8.5a1.5 1.5 0 0 1-1.5-1.4L6.1 7.5H4.5zm3.1 1.5.88 11.8h7.04l.88-11.8z"/></svg>
+    </button>
+  </header>
+  <div class="editor-body">
+    <input id="note-title" class="note-title" type="text" placeholder="題名" autocomplete="off">
+    <textarea id="note-body" class="note-body" placeholder="思いついたことを書く" spellcheck="false"></textarea>
+    <div id="conflict" class="conflict" hidden>
+      <p>別の端末で同じメモが変わっていました。この端末の内容は別のメモとして残してあります。両方を見て、いらないほうを消してください。</p>
+    </div>
+  </div>
+  <footer class="editor-footer">
+    <span id="saved" class="saved"></span>
+  </footer>
+</section>
+
+<div id="toast" class="toast" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>
