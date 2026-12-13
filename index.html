@@ -18,11 +18,11 @@
   <div class="setup-inner">
     <button id="setup-back" class="back-link" hidden>一覧に戻る</button>
     <h1>メモ</h1>
-    <p class="lead">メモは GitHub の非公開リポジトリに保存します。最初に1回だけ、合鍵（トークン）を入れます。</p>
+    <p class="lead">メモは knowledge-base の非公開リポジトリに保存します。最初に1回だけ、合鍵（トークン）を入れます。</p>
     <ol class="steps">
       <li><a id="token-link" href="https://github.com/settings/personal-access-tokens/new?name=memo&contents=write&expires_in=none" target="_blank" rel="noopener">トークンを作る</a>を開きます。</li>
-      <li>Repository access で「Only select repositories」を選び、<code id="setup-repo">PJ_Memo-Notes</code> を選びます。</li>
-      <li>Permissions の Contents を「Read and write」にして、下の「Generate token」を押します。</li>
+      <li>Repository access で「Only select repositories」を選び、<code id="setup-repo">AkiAtMonash/knowledge-base</code> を選びます。</li>
+      <li>Permissions の Contents を「Read and write」にして、「Generate token」を押します。</li>
       <li>出てきた <code>github_pat_…</code> をコピーして、下に貼ります。</li>
     </ol>
     <label class="field">
@@ -53,6 +53,9 @@
       <h1>メモ</h1>
       <p id="status" class="status" aria-live="polite"></p>
     </div>
+    <button id="trash-open" class="icon-button" title="ゴミ箱" aria-label="ゴミ箱">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3.75h6v1.5H9zM4.5 6h15v1.5h-1.6l-.9 12.1a1.5 1.5 0 0 1-1.5 1.4H8.5a1.5 1.5 0 0 1-1.5-1.4L6.1 7.5H4.5zm3.1 1.5.88 11.8h7.04l.88-11.8z"/></svg>
+    </button>
     <button id="settings" class="icon-button" title="設定" aria-label="設定">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8.25a3.75 3.75 0 1 0 0 7.5 3.75 3.75 0 0 0 0-7.5zm0 1.5a2.25 2.25 0 1 1 0 4.5 2.25 2.25 0 0 1 0-4.5z"/><path d="M10.3 2.75h3.4l.45 2.2c.5.18.98.43 1.42.73l2.06-.92 1.7 2.95-1.72 1.46c.04.27.06.55.06.83s-.02.56-.06.83l1.72 1.46-1.7 2.95-2.06-.92c-.44.3-.92.55-1.42.73l-.45 2.2h-3.4l-.45-2.2c-.5-.18-.98-.43-1.42-.73l-2.06.92-1.7-2.95 1.72-1.46a5.4 5.4 0 0 1 0-1.66L3.67 7.71l1.7-2.95 2.06.92c.44-.3.92-.55 1.42-.73zm1.24 1.5h-.92l-.33 1.63-.55.16c-.6.18-1.15.5-1.63.92l-.44.39-1.53-.68-.46.8 1.28 1.09-.1.57a3.9 3.9 0 0 0 0 1.74l.1.57-1.28 1.09.46.8 1.53-.68.44.39c.48.42 1.03.74 1.63.92l.55.16.33 1.63h.92l.33-1.63.55-.16c.6-.18 1.15-.5 1.63-.92l.44-.39 1.53.68.46-.8-1.28-1.09.1-.57a3.9 3.9 0 0 0 0-1.74l-.1-.57 1.28-1.09-.46-.8-1.53.68-.44-.39a4.4 4.4 0 0 0-1.63-.92l-.55-.16z"/></svg>
     </button>
@@ -63,6 +66,7 @@
   <div class="searchbar">
     <input id="search" type="search" placeholder="検索" autocomplete="off">
   </div>
+  <div id="filters" class="filters"></div>
   <ul id="note-list" class="note-list"></ul>
   <p id="empty" class="empty" hidden>まだメモがありません。右下の＋から追加できます。</p>
   <button id="add" class="fab" title="追加" aria-label="追加">
@@ -90,6 +94,7 @@
   </header>
   <div class="editor-body">
     <input id="note-title" class="note-title" type="text" placeholder="題名" autocomplete="off">
+    <button id="pj-chip" class="pj-chip" type="button">PJ なし</button>
     <textarea id="note-body" class="note-body" placeholder="思いついたことを書く" spellcheck="false"></textarea>
     <div id="conflict" class="conflict" hidden>
       <p>別の端末で同じメモが変わっていました。この端末の内容は別のメモとして残してあります。両方を見て、いらないほうを消してください。</p>
@@ -99,6 +104,30 @@
     <span id="saved" class="saved"></span>
   </footer>
 </section>
+
+<!-- ゴミ箱 -->
+<section id="trash" class="screen" hidden>
+  <header class="topbar">
+    <button id="trash-back" class="icon-button" title="一覧に戻る" aria-label="一覧に戻る">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13.8 5.2 7 12l6.8 6.8 1.05-1.06L9.1 12l5.75-5.74z"/></svg>
+    </button>
+    <div class="titles">
+      <h1>ゴミ箱</h1>
+      <p id="trash-status" class="status"></p>
+    </div>
+  </header>
+  <ul id="trash-list" class="note-list"></ul>
+  <p id="trash-empty" class="empty" hidden>ゴミ箱は空です。</p>
+</section>
+
+<!-- PJ 選択 -->
+<div id="pj-sheet" class="sheet-backdrop" hidden>
+  <div class="sheet">
+    <div class="grab"></div>
+    <h3>どの PJ のメモか</h3>
+    <div id="pj-options"></div>
+  </div>
+</div>
 
 <div id="toast" class="toast" hidden></div>
 <script src="app.js"></script>

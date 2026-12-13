@@ -1,9 +1,12 @@
-/* メモ — GitHub に保存する自分用メモ */
+/* メモ — knowledge-base に保存する自分用メモ */
+
+const CFG_VERSION = '2';
 
 const DEFAULTS = {
-  repo: 'AkiAtMonash/PJ_Memo-Notes',
+  repo: 'AkiAtMonash/knowledge-base',
   branch: 'main',
-  dir: 'memos'
+  dir: '04_records/メモ',
+  trash: '99_trash/メモ'
 };
 
 const API = 'https://api.github.com';
@@ -13,11 +16,15 @@ const state = {
   cfg: null,
   token: '',
   notes: [],
+  trash: [],
+  pjs: [],
   query: '',
+  pjFilter: '',
   editing: null,
   syncing: false,
   lastSync: null,
   lastError: '',
+  remotePaths: new Set(),
   deferredInstall: null
 };
 
@@ -60,9 +67,9 @@ async function dbAll() {
   return wrap(s.getAll());
 }
 
-async function dbPut(note) {
+async function dbPut(record) {
   const s = await store('readwrite');
-  return wrap(s.put(note));
+  return wrap(s.put(record));
 }
 
 async function dbDelete(id) {
@@ -97,11 +104,13 @@ function makeNote({ title = '', body = '' } = {}) {
   const t = nowISO();
   return {
     id: uid(),
+    kind: 'note',
     path: newPath(),
     title,
     body,
     created: t,
     updated: t,
+    pj: '',
     sha: null,
     dirty: true,
     deleted: false,
@@ -109,20 +118,24 @@ function makeNote({ title = '', body = '' } = {}) {
   };
 }
 
-function serialize(note) {
-  return '---\n' +
-    'title: ' + JSON.stringify(note.title || '') + '\n' +
-    'created: ' + note.created + '\n' +
-    'updated: ' + note.updated + '\n' +
-    '---\n\n' +
-    (note.body || '') + '\n';
+function serialize(item) {
+  const lines = ['---'];
+  lines.push('title: ' + JSON.stringify(item.title || ''));
+  lines.push('created: ' + item.created);
+  lines.push('updated: ' + item.updated);
+  if (item.pj) lines.push('pj: ' + JSON.stringify(item.pj));
+  lines.push('---');
+  lines.push('');
+  lines.push(item.body || '');
+  lines.push('');
+  return lines.join('\n');
 }
 
 function parse(text, fallback) {
-  const out = { title: '', created: '', updated: '', body: text };
+  const out = { title: '', created: '', updated: '', pj: '', body: text };
   const m = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/.exec(text);
   if (m) {
-    out.body = m[2].replace(/^\r?\n/, '');
+    out.body = m[2].replace(/^\r?\n/, '').replace(/\n+$/, '');
     for (const line of m[1].split(/\r?\n/)) {
       const i = line.indexOf(':');
       if (i < 0) continue;
@@ -134,6 +147,7 @@ function parse(text, fallback) {
       if (key === 'title') out.title = value;
       if (key === 'created') out.created = value;
       if (key === 'updated') out.updated = value;
+      if (key === 'pj') out.pj = value;
     }
   }
   if (!out.created) out.created = fallback || nowISO();
@@ -168,17 +182,26 @@ async function ghGetRepo() {
   return res.json();
 }
 
-async function ghList() {
+async function ghTree() {
   const url = api(`/repos/${state.cfg.repo}/git/trees/${encodeURIComponent(state.cfg.branch)}?recursive=1`);
   const res = await fetch(url, { headers: headers() });
-  if (res.status === 404) return [];
-  if (res.status === 409) return [];
+  if (res.status === 404 || res.status === 409) return { memos: [], trash: [], pjs: [] };
+  if (res.status === 401) throw new Error('token');
   if (!res.ok) throw new Error('list ' + res.status);
   const data = await res.json();
-  const prefix = state.cfg.dir + '/';
-  return (data.tree || [])
-    .filter((t) => t.type === 'blob' && t.path.startsWith(prefix) && t.path.endsWith('.md'))
-    .map((t) => ({ path: t.path, sha: t.sha, name: t.path.split('/').pop() }));
+  const dirPrefix = state.cfg.dir + '/';
+  const trashPrefix = state.cfg.trash + '/';
+  const memos = [];
+  const trash = [];
+  const pjs = [];
+  for (const t of data.tree || []) {
+    if (t.type === 'tree' && /^PJ_[^/]+$/.test(t.path)) pjs.push(t.path);
+    if (t.type !== 'blob' || !t.path.endsWith('.md')) continue;
+    if (t.path.startsWith(dirPrefix)) memos.push({ path: t.path, sha: t.sha });
+    else if (t.path.startsWith(trashPrefix)) trash.push({ path: t.path, sha: t.sha });
+  }
+  pjs.sort((a, b) => a.localeCompare(b, 'ja'));
+  return { memos, trash, pjs };
 }
 
 async function ghGet(path) {
@@ -202,9 +225,9 @@ function b64(text) {
   return btoa(s);
 }
 
-async function ghPut(path, text, sha) {
+async function ghPut(path, text, sha, label) {
   const body = {
-    message: 'memo: ' + (text.match(/^title: (.*)$/m)?.[1] || path).slice(0, 60),
+    message: 'memo: ' + String(label || '更新').slice(0, 60),
     content: b64(text),
     branch: state.cfg.branch
   };
@@ -223,16 +246,39 @@ async function ghPut(path, text, sha) {
   throw new Error('put ' + res.status);
 }
 
-async function ghDelete(path, sha) {
+async function ghDelete(path, sha, label) {
   const res = await fetch(api(`/repos/${state.cfg.repo}/contents/${encPath(path)}`), {
     method: 'DELETE',
     headers: headers({ 'Content-Type': 'application/json' }),
-    body: JSON.stringify({ message: 'memo: 削除', sha, branch: state.cfg.branch })
+    body: JSON.stringify({ message: 'memo: ' + (label || '削除'), sha, branch: state.cfg.branch })
   });
   if (res.ok || res.status === 404) return true;
   if (res.status === 409 || res.status === 422) return false;
   if (res.status === 401) throw new Error('token');
   throw new Error('delete ' + res.status);
+}
+
+/* ---------- 名前の重複よけ ---------- */
+
+function taken(path) {
+  return state.remotePaths.has(path) ||
+    state.notes.some((n) => n.path === path) ||
+    state.trash.some((t) => t.path === path);
+}
+
+function uniquePath(dir, name) {
+  const first = `${dir}/${name}`;
+  if (!taken(first)) return first;
+  const stem = name.replace(/\.md$/, '');
+  for (let i = 2; i < 200; i++) {
+    const candidate = `${dir}/${stem}-${i}.md`;
+    if (!taken(candidate)) return candidate;
+  }
+  return `${dir}/${stem}-${uid()}.md`;
+}
+
+function baseName(path) {
+  return path.split('/').pop();
 }
 
 /* ---------- 同期 ---------- */
@@ -245,11 +291,16 @@ function byPath(path) {
   return state.notes.find((n) => n.path === path);
 }
 
-function dirtyCount() {
-  return state.notes.filter((n) => n.dirty || n.deleted).length;
+function trashByPath(path) {
+  return state.trash.find((t) => t.path === path);
 }
 
-async function sync({ silent = false } = {}) {
+function dirtyCount() {
+  return state.notes.filter((n) => n.dirty || n.deleted).length +
+    state.trash.filter((t) => t.restoring).length;
+}
+
+async function sync() {
   if (state.syncing) return;
   if (!state.token) return;
   if (!navigator.onLine) {
@@ -260,11 +311,12 @@ async function sync({ silent = false } = {}) {
   state.lastError = '';
   renderStatus();
   try {
-    const remote = await ghList();
-    const remotePaths = new Set(remote.map((f) => f.path));
+    const tree = await ghTree();
+    state.pjs = tree.pjs;
+    state.remotePaths = new Set([...tree.memos, ...tree.trash].map((f) => f.path));
 
-    // 取ってくる
-    for (const file of remote) {
+    // メモを取ってくる
+    for (const file of tree.memos) {
       const local = byPath(file.path);
       if (local && local.deleted) continue;
       if (!local) {
@@ -273,11 +325,13 @@ async function sync({ silent = false } = {}) {
         const parsed = parse(got.text);
         const added = {
           id: uid(),
+          kind: 'note',
           path: file.path,
           title: parsed.title,
           body: parsed.body,
           created: parsed.created,
           updated: parsed.updated,
+          pj: parsed.pj,
           sha: got.sha,
           dirty: false,
           deleted: false,
@@ -294,6 +348,7 @@ async function sync({ silent = false } = {}) {
             local.body = parsed.body;
             local.created = parsed.created;
             local.updated = parsed.updated;
+            local.pj = parsed.pj;
             local.sha = got.sha;
             local.conflict = false;
             await dbPut(local);
@@ -305,10 +360,46 @@ async function sync({ silent = false } = {}) {
       }
     }
 
-    // 向こうで消されたもの
+    // ゴミ箱を取ってくる
+    for (const file of tree.trash) {
+      const local = trashByPath(file.path);
+      if (!local) {
+        const got = await ghGet(file.path);
+        if (!got) continue;
+        const parsed = parse(got.text);
+        const rec = {
+          id: uid(),
+          kind: 'trash',
+          path: file.path,
+          title: parsed.title,
+          body: parsed.body,
+          created: parsed.created,
+          updated: parsed.updated,
+          pj: parsed.pj,
+          sha: got.sha,
+          restoring: false
+        };
+        await dbPut(rec);
+        state.trash.push(rec);
+      } else if (!local.restoring && local.sha !== file.sha) {
+        const got = await ghGet(file.path);
+        if (got) {
+          const parsed = parse(got.text, local.created);
+          local.title = parsed.title;
+          local.body = parsed.body;
+          local.created = parsed.created;
+          local.updated = parsed.updated;
+          local.pj = parsed.pj;
+          local.sha = got.sha;
+          await dbPut(local);
+        }
+      }
+    }
+
+    // 向こうで消されたメモ
     for (const local of [...state.notes]) {
       if (!local.sha || local.deleted) continue;
-      if (!remotePaths.has(local.path)) {
+      if (!state.remotePaths.has(local.path)) {
         if (local.dirty) {
           local.sha = null;
           await dbPut(local);
@@ -319,7 +410,16 @@ async function sync({ silent = false } = {}) {
       }
     }
 
-    // 送る（新規・更新）
+    // 向こうで消されたゴミ箱
+    for (const local of [...state.trash]) {
+      if (local.restoring) continue;
+      if (!state.remotePaths.has(local.path)) {
+        state.trash = state.trash.filter((t) => t.id !== local.id);
+        await dbDelete(local.id);
+      }
+    }
+
+    // メモを送る
     for (const note of [...state.notes]) {
       if (!note.dirty || note.deleted) continue;
       if (!note.sha && !note.title && !note.body.trim()) {
@@ -327,7 +427,7 @@ async function sync({ silent = false } = {}) {
         await dbDelete(note.id);
         continue;
       }
-      let result = await ghPut(note.path, serialize(note), note.sha);
+      let result = await ghPut(note.path, serialize(note), note.sha, note.title || '新しいメモ');
       if (!result.ok && result.conflict) {
         const got = await ghGet(note.path);
         if (got && got.text === serialize(note)) {
@@ -337,7 +437,6 @@ async function sync({ silent = false } = {}) {
           await dbPut(note);
           result = { ok: true };
         } else {
-          // こちらの内容は別のメモとして残す
           const originalPath = note.path;
           const oldId = note.id;
           note.id = uid();
@@ -348,9 +447,8 @@ async function sync({ silent = false } = {}) {
           note.dirty = true;
           await dbDelete(oldId);
           await dbPut(note);
-          result = await ghPut(note.path, serialize(note), null);
+          result = await ghPut(note.path, serialize(note), null, note.title || '競合');
 
-          // 向こうの内容を元の場所に戻す
           if (got) {
             const parsed = parse(got.text);
             const existing = byPath(originalPath);
@@ -359,6 +457,7 @@ async function sync({ silent = false } = {}) {
               existing.body = parsed.body;
               existing.created = parsed.created;
               existing.updated = parsed.updated;
+              existing.pj = parsed.pj;
               existing.sha = got.sha;
               existing.dirty = false;
               existing.deleted = false;
@@ -367,11 +466,13 @@ async function sync({ silent = false } = {}) {
             } else {
               const restored = {
                 id: uid(),
+                kind: 'note',
                 path: originalPath,
                 title: parsed.title,
                 body: parsed.body,
                 created: parsed.created,
                 updated: parsed.updated,
+                pj: parsed.pj,
                 sha: got.sha,
                 dirty: false,
                 deleted: false,
@@ -390,26 +491,23 @@ async function sync({ silent = false } = {}) {
       }
     }
 
-    // 消す
+    // 削除をゴミ箱へ
     for (const note of [...state.notes]) {
       if (!note.deleted) continue;
-      if (!note.sha) {
-        state.notes = state.notes.filter((n) => n.id !== note.id);
-        await dbDelete(note.id);
-        continue;
-      }
-      const ok = await ghDelete(note.path, note.sha);
-      if (ok) {
-        state.notes = state.notes.filter((n) => n.id !== note.id);
-        await dbDelete(note.id);
-      }
+      await moveToTrash(note);
     }
 
-    state.notes = refresh();
+    // ゴミ箱から戻す
+    for (const item of [...state.trash]) {
+      if (!item.restoring) continue;
+      await restoreFromTrash(item);
+    }
+
+    refresh();
     state.lastSync = new Date();
   } catch (err) {
     state.lastError = err.message === 'token'
-      ? 'トークンが無効です。初期設定から入れ直してください。'
+      ? 'トークンが無効です。設定から入れ直してください。'
       : /fetch|network/i.test(err.message)
         ? 'つながりません。端末に保存しています。'
         : '同期できませんでした（' + err.message + '）';
@@ -419,9 +517,82 @@ async function sync({ silent = false } = {}) {
   }
 }
 
+async function putTrash(text, name) {
+  let path = uniquePath(state.cfg.trash, name);
+  let res = await ghPut(path, text, null, 'ゴミ箱へ');
+  if (!res.ok) {
+    path = uniquePath(state.cfg.trash, name.replace(/\.md$/, '-' + uid().slice(0, 4) + '.md'));
+    res = await ghPut(path, text, null, 'ゴミ箱へ');
+  }
+  if (!res.ok) throw new Error('trash');
+  const parsed = parse(text);
+  const rec = {
+    id: uid(),
+    kind: 'trash',
+    path,
+    title: parsed.title,
+    body: parsed.body,
+    created: parsed.created,
+    updated: parsed.updated,
+    pj: parsed.pj,
+    sha: res.sha,
+    restoring: false
+  };
+  state.trash.unshift(rec);
+  await dbPut(rec);
+  return rec;
+}
+
+async function moveToTrash(note) {
+  const localText = serialize(note);
+  let remote = null;
+  if (note.sha) remote = await ghGet(note.path);
+
+  if (!remote && !note.title && !note.body.trim()) {
+    state.notes = state.notes.filter((n) => n.id !== note.id);
+    await dbDelete(note.id);
+    return;
+  }
+
+  if (remote && remote.text !== localText) {
+    await putTrash(remote.text, baseName(note.path).replace(/\.md$/, '-別端末.md'));
+  }
+  await putTrash(localText, baseName(note.path));
+
+  if (remote) await ghDelete(note.path, remote.sha, 'ゴミ箱へ');
+  state.notes = state.notes.filter((n) => n.id !== note.id);
+  await dbDelete(note.id);
+}
+
+async function restoreFromTrash(item) {
+  const target = uniquePath(state.cfg.dir, baseName(item.path));
+  const res = await ghPut(target, serialize(item), null, item.title || '戻す');
+  if (!res.ok) throw new Error('restore');
+  if (item.sha) await ghDelete(item.path, item.sha, '戻す');
+
+  const note = {
+    id: uid(),
+    kind: 'note',
+    path: target,
+    title: item.title,
+    body: item.body,
+    created: item.created,
+    updated: item.updated,
+    pj: item.pj,
+    sha: res.sha,
+    dirty: false,
+    deleted: false,
+    conflict: false
+  };
+  state.notes.push(note);
+  await dbPut(note);
+  state.trash = state.trash.filter((t) => t.id !== item.id);
+  await dbDelete(item.id);
+}
+
 function refresh() {
   state.notes.sort((a, b) => (b.updated || '').localeCompare(a.updated || ''));
-  return state.notes;
+  state.trash.sort((a, b) => (b.updated || '').localeCompare(a.updated || ''));
 }
 
 let syncTimer = null;
@@ -472,12 +643,32 @@ function fmtDate(iso) {
 
 function visibleNotes() {
   const q = state.query.trim().toLowerCase();
-  const list = state.notes.filter((n) => !n.deleted && !n.hidden);
+  let list = state.notes.filter((n) => !n.deleted);
+  if (state.pjFilter === '__none') list = list.filter((n) => !n.pj);
+  else if (state.pjFilter) list = list.filter((n) => n.pj === state.pjFilter);
   if (!q) return list;
   return list.filter((n) => (n.title + ' ' + n.body).toLowerCase().includes(q));
 }
 
+function renderFilters() {
+  if (state.pjFilter && state.pjFilter !== '__none' && !state.pjs.includes(state.pjFilter)) {
+    state.pjFilter = '';
+  }
+  const box = $('filters');
+  const chips = [{ value: '', label: 'すべて' }, { value: '__none', label: 'PJ なし' }]
+    .concat(state.pjs.map((p) => ({ value: p, label: p })));
+  box.innerHTML = '';
+  for (const c of chips) {
+    const b = document.createElement('button');
+    b.className = 'chip' + (state.pjFilter === c.value ? ' on' : '');
+    b.textContent = c.label;
+    b.dataset.value = c.value;
+    box.appendChild(b);
+  }
+}
+
 function renderList() {
+  renderFilters();
   const list = $('note-list');
   const notes = visibleNotes();
   list.innerHTML = '';
@@ -493,16 +684,22 @@ function renderList() {
     h2.textContent = note.title || '無題';
     row.appendChild(h2);
 
+    const badge = document.createElement('span');
     if (note.conflict) {
-      const b = document.createElement('span');
-      b.className = 'badge warn';
-      b.textContent = '要確認';
-      row.appendChild(b);
+      badge.className = 'badge warn';
+      badge.textContent = '要確認';
+      row.appendChild(badge);
     } else if (note.dirty) {
-      const b = document.createElement('span');
-      b.className = 'badge';
-      b.textContent = '未送信';
-      row.appendChild(b);
+      badge.className = 'badge';
+      badge.textContent = '未送信';
+      row.appendChild(badge);
+    }
+
+    if (note.pj) {
+      const pjBadge = document.createElement('span');
+      pjBadge.className = 'badge pj';
+      pjBadge.textContent = note.pj;
+      row.appendChild(pjBadge);
     }
 
     const time = document.createElement('time');
@@ -524,6 +721,37 @@ function renderList() {
   }
 }
 
+function renderTrash() {
+  const list = $('trash-list');
+  list.innerHTML = '';
+  for (const item of state.trash) {
+    const li = document.createElement('li');
+    li.className = 'trash-item';
+    li.dataset.id = item.id;
+
+    const info = document.createElement('div');
+    info.className = 'info';
+    const h2 = document.createElement('h2');
+    h2.textContent = item.title || '無題';
+    const p = document.createElement('p');
+    p.textContent = fmtDate(item.updated) + (item.pj ? ' ・ ' + item.pj : '');
+    info.appendChild(h2);
+    info.appendChild(p);
+    li.appendChild(info);
+
+    const b = document.createElement('button');
+    b.className = 'restore';
+    b.textContent = item.restoring ? '戻す予定' : '戻す';
+    b.disabled = !!item.restoring;
+    b.dataset.action = 'restore';
+    li.appendChild(b);
+
+    list.appendChild(li);
+  }
+  $('trash-empty').hidden = state.trash.length > 0;
+  $('trash-status').textContent = state.syncing ? '同期中…' : state.trash.length + ' 件';
+}
+
 function renderEditor() {
   const note = state.editing;
   if (!note) return;
@@ -531,7 +759,16 @@ function renderEditor() {
   $('note-body').value = note.body || '';
   $('editor-heading').textContent = note.title || '無題';
   $('conflict').hidden = !note.conflict;
+  renderPjChip();
   renderEditorStatus();
+}
+
+function renderPjChip() {
+  const note = state.editing;
+  if (!note) return;
+  const chip = $('pj-chip');
+  chip.textContent = (note.pj ? 'PJ: ' + note.pj : 'PJ なし') + ' ▾';
+  chip.classList.toggle('set', !!note.pj);
 }
 
 function renderEditorStatus() {
@@ -552,10 +789,11 @@ function renderAll() {
   renderStatus();
   if (state.editing) renderEditorStatus();
   if (!$('list').hidden) renderList();
+  if (!$('trash').hidden) renderTrash();
 }
 
 function show(screen) {
-  for (const id of ['setup', 'list', 'editor']) $(id).hidden = id !== screen;
+  for (const id of ['setup', 'list', 'editor', 'trash']) $(id).hidden = id !== screen;
 }
 
 function openSetup() {
@@ -576,17 +814,57 @@ function toast(message) {
   toast.timer = setTimeout(() => (el.hidden = true), 3200);
 }
 
+/* ---------- PJ を選ぶ ---------- */
+
+function openPjSheet() {
+  if (!state.editing) return;
+  const box = $('pj-options');
+  box.innerHTML = '';
+  const current = state.editing.pj || '';
+  const options = [{ value: '', label: 'PJ なし（あとで付ける）' }]
+    .concat(state.pjs.map((p) => ({ value: p, label: p })));
+  for (const opt of options) {
+    const b = document.createElement('button');
+    b.className = 'opt' + (opt.value === current ? ' on' : '') + (opt.value ? '' : ' none');
+    b.dataset.value = opt.value;
+    const mark = document.createElement('span');
+    mark.className = 'dotmark';
+    const label = document.createElement('span');
+    label.textContent = opt.label;
+    b.appendChild(mark);
+    b.appendChild(label);
+    box.appendChild(b);
+  }
+  $('pj-sheet').hidden = false;
+}
+
+function closePjSheet() {
+  $('pj-sheet').hidden = true;
+}
+
+function setPj(value) {
+  const note = state.editing;
+  if (!note) return;
+  note.pj = value;
+  touch(note);
+  renderPjChip();
+  closePjSheet();
+}
+
 /* ---------- 操作 ---------- */
 
 function saveCfg() {
   localStorage.setItem('memo.cfg', JSON.stringify(state.cfg));
+  localStorage.setItem('memo.cfg.v', CFG_VERSION);
 }
 
 function loadCfg() {
   let cfg = { ...DEFAULTS };
   try {
-    const saved = JSON.parse(localStorage.getItem('memo.cfg') || 'null');
-    if (saved) cfg = { ...cfg, ...saved };
+    if (localStorage.getItem('memo.cfg.v') === CFG_VERSION) {
+      const saved = JSON.parse(localStorage.getItem('memo.cfg') || 'null');
+      if (saved) cfg = { ...cfg, ...saved };
+    }
   } catch (_) {}
   return cfg;
 }
@@ -633,18 +911,22 @@ async function addNote(text = '') {
 }
 
 async function removeNote(note) {
-  if (!confirm('このメモを消しますか？')) return;
-  if (!note.sha) {
-    state.notes = state.notes.filter((n) => n.id !== note.id);
-    await dbDelete(note.id);
-  } else {
-    note.deleted = true;
-    note.dirty = true;
-    await dbPut(note);
-  }
+  if (!confirm('このメモをゴミ箱に移しますか？\n（あとで戻せます）')) return;
+  note.deleted = true;
+  note.dirty = true;
+  await dbPut(note);
   if (state.editing && state.editing.id === note.id) backToList();
   renderList();
   renderStatus();
+  sync();
+}
+
+async function restoreTrash(item) {
+  if (item.restoring) return;
+  item.restoring = true;
+  await dbPut(item);
+  renderTrash();
+  toast('戻します');
   sync();
 }
 
@@ -686,13 +968,23 @@ async function handleShareTarget() {
 /* ---------- 起動 ---------- */
 
 async function start() {
+  const firstRun = localStorage.getItem('memo.cfg.v') !== CFG_VERSION;
   state.cfg = loadCfg();
+
+  if (firstRun) {
+    for (const rec of await dbAll()) await dbDelete(rec.id);
+    localStorage.removeItem('memo.token');
+    saveCfg();
+  }
+
   $('repo-input').value = state.cfg.repo;
   $('branch-input').value = state.cfg.branch;
   $('setup-repo').textContent = state.cfg.repo;
 
-  state.notes = await dbAll();
-  state.notes.sort((a, b) => (b.updated || '').localeCompare(a.updated || ''));
+  const all = await dbAll();
+  state.notes = all.filter((r) => r.kind !== 'trash');
+  state.trash = all.filter((r) => r.kind === 'trash');
+  refresh();
 
   state.token = localStorage.getItem('memo.token') || '';
 
@@ -736,8 +1028,9 @@ function wire() {
       localStorage.setItem('memo.token', token);
       saveCfg();
       if (repo !== previousRepo) {
-        for (const note of state.notes) await dbDelete(note.id);
+        for (const rec of [...state.notes, ...state.trash]) await dbDelete(rec.id);
         state.notes = [];
+        state.trash = [];
       }
       show('list');
       renderList();
@@ -759,6 +1052,13 @@ function wire() {
     renderList();
   });
 
+  $('filters').addEventListener('click', (e) => {
+    const chip = e.target.closest('.chip');
+    if (!chip) return;
+    state.pjFilter = chip.dataset.value || '';
+    renderList();
+  });
+
   $('add').addEventListener('click', async () => {
     const note = await addNote('');
     await openNote(note.id);
@@ -770,12 +1070,17 @@ function wire() {
     if (li) openNote(li.dataset.id);
   });
 
-  $('back').addEventListener('click', async () => {
-    backToList();
-  });
+  $('back').addEventListener('click', backToList);
 
   $('delete').addEventListener('click', () => {
     if (state.editing) removeNote(state.editing);
+  });
+
+  $('pj-chip').addEventListener('click', openPjSheet);
+  $('pj-sheet').addEventListener('click', (e) => {
+    if (e.target === $('pj-sheet')) closePjSheet();
+    const opt = e.target.closest('.opt');
+    if (opt) setPj(opt.dataset.value || '');
   });
 
   $('note-title').addEventListener('input', (e) => {
@@ -789,6 +1094,26 @@ function wire() {
     if (!state.editing) return;
     state.editing.body = e.target.value;
     touch(state.editing);
+  });
+
+  $('trash-open').addEventListener('click', () => {
+    renderTrash();
+    show('trash');
+    sync();
+  });
+
+  $('trash-back').addEventListener('click', () => {
+    renderList();
+    renderStatus();
+    show('list');
+  });
+
+  $('trash-list').addEventListener('click', (e) => {
+    const btn = e.target.closest('.restore');
+    if (!btn) return;
+    const li = e.target.closest('.trash-item');
+    const item = state.trash.find((t) => t.id === li.dataset.id);
+    if (item) restoreTrash(item);
   });
 
   $('sync').addEventListener('click', () => sync());
@@ -805,7 +1130,6 @@ function wire() {
     if (document.visibilityState === 'visible' && dirtyCount() && navigator.onLine) sync();
   }, 30000);
 
-  // ホーム画面に追加
   window.addEventListener('beforeinstallprompt', (e) => {
     e.preventDefault();
     state.deferredInstall = e;

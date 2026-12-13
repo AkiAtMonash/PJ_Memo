@@ -411,7 +411,7 @@ code {
 /* 広い画面 */
 
 @media (min-width: 820px) {
-  #list, #editor {
+  #list, #editor, #trash {
     left: 50%;
     right: auto;
     width: 820px;
@@ -421,4 +421,177 @@ code {
   }
   .fab { right: calc(50% - 410px + 16px); }
   .install { left: auto; right: calc(50% - 410px + 12px); width: 360px; }
+}
+
+/* PJ の絞り込み */
+
+.filters {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 0 12px 8px;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+
+.filters::-webkit-scrollbar { display: none; }
+.filters:empty { display: none; }
+
+.chip {
+  flex: none;
+  font-size: 0.78rem;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.chip.on {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+.badge.pj {
+  color: var(--accent);
+  border-color: rgba(31, 111, 235, 0.3);
+  background: rgba(31, 111, 235, 0.07);
+}
+
+/* 編集画面の PJ */
+
+.pj-chip {
+  align-self: flex-start;
+  margin: 10px 0 2px;
+  font-size: 0.8rem;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted);
+  flex: none;
+}
+
+.pj-chip.set {
+  color: var(--accent);
+  border-color: rgba(31, 111, 235, 0.35);
+  background: rgba(31, 111, 235, 0.08);
+}
+
+/* PJ を選ぶシート */
+
+.sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(20, 25, 35, 0.35);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  z-index: 20;
+}
+
+.sheet-backdrop[hidden] { display: none; }
+
+.sheet {
+  width: 100%;
+  max-width: 560px;
+  max-height: 72vh;
+  overflow: auto;
+  background: var(--surface);
+  border-radius: 16px 16px 0 0;
+  padding: 10px 12px calc(env(safe-area-inset-bottom, 0px) + 14px);
+  box-shadow: 0 -8px 30px rgba(0, 0, 0, 0.2);
+}
+
+.grab {
+  width: 36px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--line);
+  margin: 0 auto 10px;
+}
+
+.sheet h3 { margin: 0 0 8px; font-size: 0.92rem; }
+
+.opt {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  padding: 10px;
+  border-radius: 10px;
+  font-size: 0.92rem;
+}
+
+.opt .dotmark {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 1.5px solid var(--line);
+  flex: none;
+}
+
+.opt.on {
+  background: rgba(31, 111, 235, 0.1);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.opt.on .dotmark {
+  border-color: var(--accent);
+  background: var(--accent);
+  box-shadow: inset 0 0 0 3px var(--surface);
+}
+
+.opt.none { color: var(--muted); }
+.opt.none.on { color: var(--accent); }
+
+/* ゴミ箱 */
+
+.trash-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin-bottom: 8px;
+}
+
+.trash-item .info { flex: 1; min-width: 0; }
+
+.trash-item h2 {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 650;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.trash-item p {
+  margin: 2px 0 0;
+  font-size: 0.78rem;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.restore {
+  flex: none;
+  font-size: 0.78rem;
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--accent);
+  color: var(--accent);
+}
+
+.restore:disabled {
+  border-color: var(--line);
+  color: var(--muted);
 }
