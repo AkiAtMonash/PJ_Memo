@@ -1,4 +1,4 @@
-const VERSION = 'memo-v10';
+const VERSION = 'memo-v11';
 const SHELL = [
   './',
   './index.html',
@@ -43,18 +43,16 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // 更新をすぐ反映するため、取れるときはネットワークから。電波がないときはキャッシュから返す。
   event.respondWith(
-    caches.match(req).then((hit) => {
-      const network = fetch(req)
-        .then((res) => {
-          if (res && res.ok) {
-            const copy = res.clone();
-            caches.open(VERSION).then((cache) => cache.put(req, copy)).catch(() => {});
-          }
-          return res;
-        })
-        .catch(() => hit);
-      return hit || network;
-    })
+    fetch(req)
+      .then((res) => {
+        if (res && res.ok) {
+          const copy = res.clone();
+          caches.open(VERSION).then((cache) => cache.put(req, copy)).catch(() => {});
+        }
+        return res;
+      })
+      .catch(() => caches.match(req))
   );
 });
