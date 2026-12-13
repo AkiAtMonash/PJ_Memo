@@ -80,6 +80,7 @@ async function dbDelete(id) {
 /* ---------- メモの形 ---------- */
 
 const pad = (n) => String(n).padStart(2, '0');
+const norm = (s) => String(s || '').normalize('NFC');
 
 function uid() {
   return Math.random().toString(36).slice(2, 8) + Date.now().toString(36).slice(-4);
@@ -147,7 +148,7 @@ function parse(text, fallback) {
       if (key === 'title') out.title = value;
       if (key === 'created') out.created = value;
       if (key === 'updated') out.updated = value;
-      if (key === 'pj') out.pj = value;
+      if (key === 'pj') out.pj = norm(value);
     }
   }
   if (!out.created) out.created = fallback || nowISO();
@@ -195,7 +196,7 @@ async function ghTree() {
   const trash = [];
   const pjs = [];
   for (const t of data.tree || []) {
-    if (t.type === 'tree' && /^PJ_[^/]+$/.test(t.path)) pjs.push(t.path);
+    if (t.type === 'tree' && /^PJ_[^/]+$/.test(t.path)) pjs.push(norm(t.path));
     if (t.type !== 'blob' || !t.path.endsWith('.md')) continue;
     if (t.path.startsWith(dirPrefix)) memos.push({ path: t.path, sha: t.sha });
     else if (t.path.startsWith(trashPrefix)) trash.push({ path: t.path, sha: t.sha });
