@@ -236,25 +236,6 @@ code {
 .fab svg { width: 26px; height: 26px; fill: currentColor; }
 .fab:active { transform: scale(0.96); }
 
-.install {
-  position: fixed;
-  left: 12px;
-  right: 12px;
-  bottom: calc(env(safe-area-inset-bottom, 0px) + 88px);
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 12px;
-  border-radius: 12px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  box-shadow: var(--shadow);
-  font-size: 0.82rem;
-  color: var(--muted);
-}
-
-.install span { flex: 1; }
-
 /* 編集 */
 
 .editor-body {
@@ -420,7 +401,6 @@ code {
     border-right: 1px solid var(--line);
   }
   .fab { right: calc(50% - 410px + 16px); }
-  .install { left: auto; right: calc(50% - 410px + 12px); width: 360px; }
 }
 
 /* PJ の絞り込み */

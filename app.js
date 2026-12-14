@@ -24,8 +24,7 @@ const state = {
   syncing: false,
   lastSync: null,
   lastError: '',
-  remotePaths: new Set(),
-  deferredInstall: null
+  remotePaths: new Set()
 };
 
 /* ---------- 保存（IndexedDB） ---------- */
@@ -297,7 +296,7 @@ function trashByPath(path) {
 }
 
 function dirtyCount() {
-  return state.notes.filter((n) => n.dirty || n.deleted).length +
+  return state.notes.filter((n) => (n.dirty || n.deleted) && (n.sha || n.title)).length +
     state.trash.filter((t) => t.restoring).length;
 }
 
@@ -423,11 +422,7 @@ async function sync() {
     // メモを送る
     for (const note of [...state.notes]) {
       if (!note.dirty || note.deleted) continue;
-      if (!note.sha && !note.title && !note.body.trim()) {
-        state.notes = state.notes.filter((n) => n.id !== note.id);
-        await dbDelete(note.id);
-        continue;
-      }
+      if (!note.sha && !note.title) continue;
       let result = await ghPut(note.path, serialize(note), note.sha, note.title || '新しいメモ');
       if (!result.ok && result.conflict) {
         const got = await ghGet(note.path);
@@ -876,14 +871,15 @@ async function openNote(id) {
   state.editing = note;
   renderEditor();
   show('editor');
-  $('note-body').focus();
+  if (!note.title) $('note-title').focus();
 }
 
 function backToList() {
   const note = state.editing;
-  if (note && !note.sha && !note.title && !note.body.trim()) {
+  if (note && !note.sha && !note.title) {
     state.notes = state.notes.filter((n) => n.id !== note.id);
     dbDelete(note.id);
+    toast('題名がないので保存しませんでした');
   }
   state.editing = null;
   renderList();
@@ -945,7 +941,6 @@ async function handleShareTarget() {
   if (wantsNew && !text && !title && !url) {
     const note = await addNote('');
     await openNote(note.id);
-    setTimeout(() => $('note-title').focus(), 60);
     return true;
   }
 
@@ -1063,7 +1058,6 @@ function wire() {
   $('add').addEventListener('click', async () => {
     const note = await addNote('');
     await openNote(note.id);
-    setTimeout(() => $('note-body').focus(), 60);
   });
 
   $('note-list').addEventListener('click', (e) => {
@@ -1082,6 +1076,12 @@ function wire() {
     if (e.target === $('pj-sheet')) closePjSheet();
     const opt = e.target.closest('.opt');
     if (opt) setPj(opt.dataset.value || '');
+  });
+
+  $('note-title').addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.isComposing) return;
+    e.preventDefault();
+    $('note-body').focus();
   });
 
   $('note-title').addEventListener('input', (e) => {
@@ -1130,19 +1130,6 @@ function wire() {
   setInterval(() => {
     if (document.visibilityState === 'visible' && dirtyCount() && navigator.onLine) sync();
   }, 30000);
-
-  window.addEventListener('beforeinstallprompt', (e) => {
-    e.preventDefault();
-    state.deferredInstall = e;
-    $('install').hidden = false;
-  });
-  $('install-button').addEventListener('click', async () => {
-    $('install').hidden = true;
-    if (state.deferredInstall) {
-      state.deferredInstall.prompt();
-      state.deferredInstall = null;
-    }
-  });
 }
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
