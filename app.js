@@ -396,27 +396,45 @@ async function sync() {
       }
     }
 
-    // 向こうで消されたメモ
+    // 一覧に無いものは、本当に消えたか1件ずつ確かめる（一覧が少し古いことがある）
     for (const local of [...state.notes]) {
       if (!local.sha || local.deleted) continue;
-      if (!state.remotePaths.has(local.path)) {
-        if (local.dirty) {
-          local.sha = null;
-          await dbPut(local);
-        } else {
-          state.notes = state.notes.filter((n) => n.id !== local.id);
-          await dbDelete(local.id);
+      if (state.remotePaths.has(local.path)) continue;
+      const got = await ghGet(local.path);
+      if (got) {
+        if (!local.dirty) {
+          const parsed = parse(got.text, local.created);
+          local.title = parsed.title;
+          local.body = parsed.body;
+          local.created = parsed.created;
+          local.updated = parsed.updated;
+          local.pj = parsed.pj;
         }
+        local.sha = got.sha;
+        await dbPut(local);
+        continue;
+      }
+      if (local.dirty) {
+        local.sha = null;
+        await dbPut(local);
+      } else {
+        state.notes = state.notes.filter((n) => n.id !== local.id);
+        await dbDelete(local.id);
       }
     }
 
-    // 向こうで消されたゴミ箱
+    // ゴミ箱も同じ
     for (const local of [...state.trash]) {
       if (local.restoring) continue;
-      if (!state.remotePaths.has(local.path)) {
-        state.trash = state.trash.filter((t) => t.id !== local.id);
-        await dbDelete(local.id);
+      if (state.remotePaths.has(local.path)) continue;
+      const got = await ghGet(local.path);
+      if (got) {
+        local.sha = got.sha;
+        await dbPut(local);
+        continue;
       }
+      state.trash = state.trash.filter((t) => t.id !== local.id);
+      await dbDelete(local.id);
     }
 
     // メモを送る
