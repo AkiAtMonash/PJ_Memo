@@ -969,12 +969,10 @@ async function handleShareTarget() {
   const body = parts.join('\n').trim();
 
   const note = await addNote(body);
-  note.title = (title || body.split('\n')[0] || '共有メモ').trim().slice(0, 60);
+  note.title = '';
   await dbPut(note);
-  state.editing = note;
-  renderEditor();
-  show('editor');
-  toast('追加しました');
+  await openNote(note.id);
+  toast('題名を入れると保存されます');
   sync();
   return true;
 }
